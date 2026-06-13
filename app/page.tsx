@@ -16,7 +16,7 @@ import {
 } from 'docx';
 import { saveAs } from 'file-saver';
 import { renderAsync } from 'docx-preview';
-import {toWords} from 'number-to-words'
+import { numberToWordsINR } from 'number-to-words-inr'
 
 interface InvoiceData {
   invoiceNo: string;
@@ -123,7 +123,8 @@ const DynamicInvoiceGenerator = () => {
   };
 
   const formatToWords = (num: number | string) => {
-    return toWords(num).replaceAll('-', ' ').replaceAll(',', '').split(' ').map(s => s[0].toUpperCase() + s.substring(1)).join(" ")
+    console.log(numberToWordsINR(Number(num)).replaceAll('-', ' ').replaceAll(',', ''))
+    return numberToWordsINR(Number(num)).replaceAll('-', ' ').replaceAll(',', '').replaceAll(' and ', ' ').split(' ').map(s => s[0].toUpperCase() + s.substring(1)).join(" ")
   }
 
   const initialDate = getTodayInputFormat();
@@ -304,7 +305,7 @@ new Paragraph({
           ]}),
         ],
       }),
-      new Paragraph({ children: [new TextRun({ text: `Total: ${formatToWords(calculatedTotal)} Rupees and ${formatToWords(calculatedTotal.toString().split('.')?.[1] || 0)} Paise`, size: 22, bold: true })], spacing: { before: 200, after: 200 } }),
+      new Paragraph({ children: [new TextRun({ text: `Total: ${formatToWords(Math.trunc(calculatedTotal))} Rupees ${formatToWords(calculatedTotal.toString().split('.')?.[1] || 0)} Paise`, size: 22, bold: true })], spacing: { before: 200, after: 200 } }),
       new Paragraph({ children: [new TextRun({ text: "Please transfer online or draw the cheque, favouring transfer online.", size: 22 })], spacing: { before: 200, after: 200 } }),
       new Paragraph({ children: [new TextRun({ text: `Name: Mr. ${data.accountHolderName}`, size: 22 })] }),
       new Paragraph({ children: [new TextRun({ text: `Account number: ${data.accountNumber}`, size: 22 })] }),
@@ -358,7 +359,16 @@ new Paragraph({
           },
         },
       },
-      sections: [{ children: documentChildren }] });
+      sections: [{ children: documentChildren, properties: {
+      page: {
+        margin: {
+          left: 720,  // 0.5 inches
+          right: 720, // 0.5 inches
+          top: 1440,  // 1 inch
+          bottom: 1440 // 1 inch
+        }
+      }
+    }, }] });
   };
 
   useEffect(() => {
