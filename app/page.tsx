@@ -16,6 +16,7 @@ import {
 } from 'docx';
 import { saveAs } from 'file-saver';
 import { renderAsync } from 'docx-preview';
+import {toWords} from 'number-to-words'
 
 interface InvoiceData {
   invoiceNo: string;
@@ -120,6 +121,10 @@ const DynamicInvoiceGenerator = () => {
     const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24)) + 1;
     return isNaN(diffDays) ? 0 : diffDays;
   };
+
+  const formatToWords = (num: number | string) => {
+    return toWords(num).replaceAll('-', ' ').replaceAll(',', '').split(' ').map(s => s[0].toUpperCase() + s.substring(1)).join(" ")
+  }
 
   const initialDate = getTodayInputFormat();
 
@@ -278,7 +283,7 @@ new Paragraph({
 }),
       new Paragraph({ children: [new TextRun({ text: `Kind Attention: ${data.recipientName}`, bold: true, size: 22 })], spacing: { before: 200, after: 300 } }),
       new Paragraph({ children: [new TextRun({ text: "Dear Sir,", size: 22 })], spacing: { after: 200 } }),
-      new Paragraph({ children: [new TextRun({ text: `This is in reference to the Consultancy agreement made with ${data.recipientCompany} Dtd ${formattedAgreementDate}.`, size: 22 })] }),
+      new Paragraph({ children: [new TextRun({ text: `This is in reference to the ${data.role} agreement made with ${data.recipientCompany} Dtd ${formattedAgreementDate}.`, size: 22 })] }),
       new Paragraph({ text: "", spacing: { after: 100 } }),
       new Paragraph({ children: [new TextRun({ text: "Please find the details for the same:", size: 22 })], spacing: { after: 300 } }),
       new Table({
@@ -299,6 +304,7 @@ new Paragraph({
           ]}),
         ],
       }),
+      new Paragraph({ children: [new TextRun({ text: `Total: ${formatToWords(calculatedTotal)} Rupees and ${formatToWords(calculatedTotal.toString().split('.')?.[1] || 0)} Paise`, size: 22, bold: true })], spacing: { before: 200, after: 200 } }),
       new Paragraph({ children: [new TextRun({ text: "Please transfer online or draw the cheque, favouring transfer online.", size: 22 })], spacing: { before: 200, after: 200 } }),
       new Paragraph({ children: [new TextRun({ text: `Name: Mr. ${data.accountHolderName}`, size: 22 })] }),
       new Paragraph({ children: [new TextRun({ text: `Account number: ${data.accountNumber}`, size: 22 })] }),
