@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, ChangeEvent } from 'react';
 import { 
   Document, 
   Packer, 
@@ -17,9 +17,35 @@ import {
 import { saveAs } from 'file-saver';
 import { renderAsync } from 'docx-preview';
 
+interface InvoiceData {
+  invoiceNo: string;
+  date: string;
+  startDate: string;
+  endDate: string;
+  billingDays: string;
+  agreementDate: string;
+  perDayAmount: string;
+  overrideAmount: string;
+  role: string;
+  recipientCompany: string;
+  recipientAddressLine1: string;
+  recipientAddressLine2: string;
+  recipientCityPin: string;
+  recipientName: string;
+  bankName: string;
+  accountNumber: string;
+  ifsc: string;
+  branch: string;
+  accountHolderName: string;
+  signature: string | null;
+  signatureType?: 'png' | 'jpg';
+  sigWidth?: number;
+  sigHeight?: number;
+}
+
 const DynamicInvoiceGenerator = () => {
-  const previewContainerRef = useRef(null);
-  const documentBlobRef = useRef(null);
+  const previewContainerRef = useRef<HTMLDivElement>(null);
+  const documentBlobRef = useRef<Blob | null>(null);
 
   const getTodayInputFormat = () => {
     const today = new Date();
@@ -29,14 +55,14 @@ const DynamicInvoiceGenerator = () => {
     return `${year}-${month}-${day}`;
   };
 
-  const getFirstDayOfMonth = (dateString) => {
+  const getFirstDayOfMonth = (dateString: string) => {
     const baseDate = new Date(dateString);
     const year = baseDate.getFullYear();
     const month = String(baseDate.getMonth() + 1).padStart(2, '0');
     return `${year}-${month}-01`;
   };
 
-  const getLastDayOfMonth = (dateString) => {
+  const getLastDayOfMonth = (dateString: string) => {
     const baseDate = new Date(dateString);
     const lastDayObj = new Date(baseDate.getFullYear(), baseDate.getMonth() + 1, 0);
     const year = lastDayObj.getFullYear();
@@ -45,7 +71,7 @@ const DynamicInvoiceGenerator = () => {
     return `${year}-${month}-${day}`;
   };
 
-  const getFinancialYearString = (dateString) => {
+  const getFinancialYearString = (dateString: string) => {
     if (!dateString) return '2026-27';
     const dateObj = new Date(dateString);
     if (isNaN(dateObj.getTime())) return '2026-27';
@@ -60,12 +86,12 @@ const DynamicInvoiceGenerator = () => {
     }
   };
 
-  const computeTargetInvoiceNo = (dateStr) => {
+  const computeTargetInvoiceNo = (dateStr: string) => {
     const financialYear = getFinancialYearString(dateStr);
     return `AAC/${financialYear}/IN002`;
   };
 
-  const formatInvoiceDateForDoc = (dateString) => {
+  const formatInvoiceDateForDoc = (dateString: string) => {
     if (!dateString) return '';
     const dateObj = new Date(dateString);
     if (isNaN(dateObj.getTime())) return dateString;
@@ -75,7 +101,7 @@ const DynamicInvoiceGenerator = () => {
     return `${day}-${month}-${year}`;
   };
 
-  const formatPeriodDateForDoc = (dateString) => {
+  const formatPeriodDateForDoc = (dateString: string) => {
     if (!dateString) return '';
     const dateObj = new Date(dateString);
     if (isNaN(dateObj.getTime())) return dateString;
@@ -86,18 +112,18 @@ const DynamicInvoiceGenerator = () => {
     return `${day} ${month} ${year}`;
   };
 
-  const calculateDaysBetween = (start, end) => {
+  const calculateDaysBetween = (start: string, end: string) => {
     if (!start || !end) return 0;
     const sDate = new Date(start);
     const eDate = new Date(end);
-    const diffTime = Math.abs(eDate - sDate);
+    const diffTime = Math.abs(eDate.getTime() - sDate.getTime());
     const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24)) + 1;
     return isNaN(diffDays) ? 0 : diffDays;
   };
 
   const initialDate = getTodayInputFormat();
 
-  const [invoiceData, setInvoiceData] = useState({
+  const [invoiceData, setInvoiceData] = useState<InvoiceData>({
     invoiceNo: computeTargetInvoiceNo(initialDate), 
     date: initialDate, 
     startDate: getFirstDayOfMonth(initialDate),
@@ -120,7 +146,7 @@ const DynamicInvoiceGenerator = () => {
     signature: null
   });
 
-  const handleInputChange = (e) => {
+  const handleInputChange = (e: ChangeEvent<HTMLInputElement>) => {
     const { name, value } = e.target;
     setInvoiceData(prev => {
       const updatedState = { ...prev, [name]: value };
@@ -133,48 +159,61 @@ const DynamicInvoiceGenerator = () => {
     });
   };
 
-  const handleFileChange = (e) => {
-    const file = e.target.files[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        setInvoiceData(prev => ({ ...prev, signature: reader.result }));
+  const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
+  const file = e.target.files?.[0];
+  if (file) {
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      const result = event.target?.result as string;
+      
+      // Extract MIME type, e.g., 'jpeg' or 'png'
+      let mimeType = result.split(';')[0].split('/')[1]; 
+      
+      // Normalization: Replace 'jpeg' with 'jpg'
+      if (mimeType === 'jpeg') {
+        mimeType = 'jpg';
+      }
+
+      const img = new Image();
+      img.onload = () => {
+        setInvoiceData(prev => ({ 
+          ...prev, 
+          signature: result,
+          signatureType: mimeType as 'png' | 'jpg',
+          sigWidth: img.width,
+          sigHeight: img.height
+        }));
       };
-      reader.readAsDataURL(file);
-    }
-  };
-
-  
-  useEffect(() => {
-  const savedData = localStorage.getItem('invoiceData');
-  if (savedData) {
-    const parsedData = JSON.parse(savedData);
-    
-    // Merge saved static data into the initial state defaults
-    setInvoiceData(prev => ({
-      ...prev,
-      ...parsedData
-    }));
+      img.src = result;
+    };
+    reader.readAsDataURL(file);
   }
-}, []);
+};
+
+ useEffect(() => {
+    const savedData = localStorage.getItem('invoiceData');
+    if (savedData) {
+      const parsedData = JSON.parse(savedData);
+      setInvoiceData(prev => ({ ...prev, ...parsedData }));
+    }
+  }, []);
 
   useEffect(() => {
-    // 1. Create a copy of the state
-    const dataToSave = { ...invoiceData };
+    // 1. Destructure only the properties you want to persist
+    const { 
+      date, 
+      startDate, 
+      endDate, 
+      billingDays, 
+      overrideAmount, 
+      invoiceNo, 
+      ...dataToSave 
+    } = invoiceData;
 
-    // 2. Remove the fields you don't want to persist
-    delete dataToSave.date;
-    delete dataToSave.startDate;
-    delete dataToSave.endDate;
-    delete dataToSave.billingDays;
-    delete dataToSave.overrideAmount;
-    // invoiceNo is also dynamic based on date, so we remove it too
-    delete dataToSave.invoiceNo; 
-
-    // 3. Save the sanitized object
+    // 2. Save the sanitized object
     localStorage.setItem('invoiceData', JSON.stringify(dataToSave));
 
-    // 4. Existing document generation logic
+    // 3. Existing document generation logic
     const doc = buildInvoiceDocument(invoiceData);
     Packer.toBlob(doc).then((blob) => {
       documentBlobRef.current = blob;
@@ -184,10 +223,12 @@ const DynamicInvoiceGenerator = () => {
       }
     });
   }, [invoiceData]);
-  const buildInvoiceDocument = (data) => {
+
+  
+  const buildInvoiceDocument = (data: InvoiceData) => {
     const calculatedDays = calculateDaysBetween(data.startDate, data.endDate);
     const billingDaysVal = data.billingDays && data.billingDays.trim() !== "" ? data.billingDays : calculatedDays;
-    const numericDays = parseFloat(billingDaysVal) || 0;
+    const numericDays = parseFloat(String(billingDaysVal)) || 0;
 
     const formattedStart = formatPeriodDateForDoc(data.startDate);
     const formattedEnd = formatPeriodDateForDoc(data.endDate);
@@ -207,14 +248,14 @@ const DynamicInvoiceGenerator = () => {
     const dynamicDescription = `${data.role} fees for the period ${formattedStart} to ${formattedEnd} (for ${daysText} days working as per attached sheet)`;
 
     const documentChildren = [
-      new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ text: "Invoice", bold: true, size: 28, color: "000000", underline: {} })], spacing: { after: 300 } }),
+      new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ text: "Invoice", size: 28, color: "000000", underline: {} })], spacing: { after: 300 } }),
       new Table({
         width: { size: 9360, type: WidthType.DXA },
         columnWidths: [4680, 4680],
         borders: { top: { style: BorderStyle.NONE, size: 0 }, bottom: { style: BorderStyle.NONE, size: 0 }, left: { style: BorderStyle.NONE, size: 0 }, right: { style: BorderStyle.NONE, size: 0 }, insideHorizontal: { style: BorderStyle.NONE, size: 0 }, insideVertical: { style: BorderStyle.NONE, size: 0 } },
         rows: [new TableRow({ children: [
-            new TableCell({ children: [new Paragraph({ children: [new TextRun({ text: `INV. No: ${data.invoiceNo}`, bold: true, size: 22 })] })] }),
-            new TableCell({ children: [new Paragraph({ alignment: AlignmentType.RIGHT, children: [new TextRun({ text: `Date: ${formattedInvoiceDate}`, bold: true, size: 22 })] })] }),
+            new TableCell({ margins: { top: 0, bottom: 0, left: 0, right: 0 }, children: [new Paragraph({ children: [new TextRun({ text: `INV. No: ${data.invoiceNo}`, bold: true, size: 22 })] })] }),
+            new TableCell({ margins: { top: 0, bottom: 0, left: 0, right: 0 }, children: [new Paragraph({ alignment: AlignmentType.RIGHT, children: [new TextRun({ text: `Date: ${formattedInvoiceDate}`, bold: true, size: 22 })] })] }),
         ]})],
       }),
       new Paragraph({ text: "", spacing: { after: 400 } }),
@@ -238,6 +279,7 @@ new Paragraph({
       new Paragraph({ children: [new TextRun({ text: `Kind Attention: ${data.recipientName}`, bold: true, size: 22 })], spacing: { before: 200, after: 300 } }),
       new Paragraph({ children: [new TextRun({ text: "Dear Sir,", size: 22 })], spacing: { after: 200 } }),
       new Paragraph({ children: [new TextRun({ text: `This is in reference to the Consultancy agreement made with ${data.recipientCompany} Dtd ${formattedAgreementDate}.`, size: 22 })] }),
+      new Paragraph({ text: "", spacing: { after: 100 } }),
       new Paragraph({ children: [new TextRun({ text: "Please find the details for the same:", size: 22 })], spacing: { after: 300 } }),
       new Table({
         width: { size: 9360, type: WidthType.DXA },
@@ -272,28 +314,45 @@ new Paragraph({
   spacing: { after: 200 }, // Adds visual space
 }), 
     );
-    if (data.signature) {
-      documentChildren.push(
-        new Paragraph({
-          children: [
-            new ImageRun({
-              data: data.signature,
-              transformation: { 
-                width: 150, // Adjust width as needed
-                // Removing height allows it to scale proportionally
-              },
-            }),
-          ],
-          spacing: { before: 200, after: 100 },
-        })
-      );
-    }
+
+    
+    if (data.signature && data.signatureType && data.sigWidth && data.sigHeight) {
+  const targetWidth = 150;
+  const aspectRatio = data.sigHeight / data.sigWidth;
+  const targetHeight = targetWidth * aspectRatio;
+
+  documentChildren.push(
+    new Paragraph({
+      children: [
+        new ImageRun({
+          data: data.signature,
+          transformation: { 
+            width: targetWidth, 
+            height: targetHeight 
+          },
+          type: data.signatureType
+        }),
+      ],
+      spacing: { before: 200, after: 100 },
+    })
+  );
+}
 
     documentChildren.push(
         new Paragraph({ children: [new TextRun({ text: data.accountHolderName, bold: true, size: 22 })] }),
       );
 
-    return new Document({ sections: [{ children: documentChildren }] });
+    return new Document({ 
+      styles: {
+        default: {
+          document: {
+            run: {
+              font: "Arial",
+            },
+          },
+        },
+      },
+      sections: [{ children: documentChildren }] });
   };
 
   useEffect(() => {
