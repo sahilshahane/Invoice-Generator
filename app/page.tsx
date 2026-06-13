@@ -1,65 +1,376 @@
-import Image from "next/image";
+"use client";
 
-export default function Home() {
+import React, { useState, useEffect, useRef } from 'react';
+import { 
+  Document, 
+  Packer, 
+  Paragraph, 
+  TextRun, 
+  Table, 
+  TableRow, 
+  TableCell, 
+  WidthType, 
+  BorderStyle,
+  AlignmentType,
+  ImageRun
+} from 'docx';
+import { saveAs } from 'file-saver';
+import { renderAsync } from 'docx-preview';
+
+const DynamicInvoiceGenerator = () => {
+  const previewContainerRef = useRef(null);
+  const documentBlobRef = useRef(null);
+
+  const getTodayInputFormat = () => {
+    const today = new Date();
+    const day = String(today.getDate()).padStart(2, '0');
+    const month = String(today.getMonth() + 1).padStart(2, '0');
+    const year = today.getFullYear();
+    return `${year}-${month}-${day}`;
+  };
+
+  const getFirstDayOfMonth = (dateString) => {
+    const baseDate = new Date(dateString);
+    const year = baseDate.getFullYear();
+    const month = String(baseDate.getMonth() + 1).padStart(2, '0');
+    return `${year}-${month}-01`;
+  };
+
+  const getLastDayOfMonth = (dateString) => {
+    const baseDate = new Date(dateString);
+    const lastDayObj = new Date(baseDate.getFullYear(), baseDate.getMonth() + 1, 0);
+    const year = lastDayObj.getFullYear();
+    const month = String(lastDayObj.getMonth() + 1).padStart(2, '0');
+    const day = String(lastDayObj.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+  };
+
+  const getFinancialYearString = (dateString) => {
+    if (!dateString) return '2026-27';
+    const dateObj = new Date(dateString);
+    if (isNaN(dateObj.getTime())) return '2026-27';
+    const year = dateObj.getFullYear();
+    const month = dateObj.getMonth();
+    if (month >= 3) {
+      const nextYearShort = String(year + 1).slice(-2);
+      return `${year}-${nextYearShort}`;
+    } else {
+      const currentYearShort = String(year).slice(-2);
+      return `${year - 1}-${currentYearShort}`;
+    }
+  };
+
+  const computeTargetInvoiceNo = (dateStr) => {
+    const financialYear = getFinancialYearString(dateStr);
+    return `AAC/${financialYear}/IN002`;
+  };
+
+  const formatInvoiceDateForDoc = (dateString) => {
+    if (!dateString) return '';
+    const dateObj = new Date(dateString);
+    if (isNaN(dateObj.getTime())) return dateString;
+    const day = String(dateObj.getDate()).padStart(2, '0');
+    const month = String(dateObj.getMonth() + 1).padStart(2, '0');
+    const year = dateObj.getFullYear();
+    return `${day}-${month}-${year}`;
+  };
+
+  const formatPeriodDateForDoc = (dateString) => {
+    if (!dateString) return '';
+    const dateObj = new Date(dateString);
+    if (isNaN(dateObj.getTime())) return dateString;
+    const day = String(dateObj.getDate()).padStart(2, '0');
+    const monthFormatter = new Intl.DateTimeFormat('en-US', { month: 'long' });
+    const month = monthFormatter.format(dateObj);
+    const year = dateObj.getFullYear();
+    return `${day} ${month} ${year}`;
+  };
+
+  const calculateDaysBetween = (start, end) => {
+    if (!start || !end) return 0;
+    const sDate = new Date(start);
+    const eDate = new Date(end);
+    const diffTime = Math.abs(eDate - sDate);
+    const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24)) + 1;
+    return isNaN(diffDays) ? 0 : diffDays;
+  };
+
+  const initialDate = getTodayInputFormat();
+
+  const [invoiceData, setInvoiceData] = useState({
+    invoiceNo: computeTargetInvoiceNo(initialDate), 
+    date: initialDate, 
+    startDate: getFirstDayOfMonth(initialDate),
+    endDate: getLastDayOfMonth(initialDate),
+    billingDays: '', 
+    agreementDate: '2026-03-16', 
+    perDayAmount: '517.24',  
+    overrideAmount: '', 
+    role: 'Sr. Technician Consultancy', 
+    recipientCompany: 'SCOPE T&M Pvt. Ltd.',
+    recipientAddressLine1: 'EL 31/11, J Block',
+    recipientAddressLine2: 'MIDC Bhosari',
+    recipientCityPin: 'Pune 411026',
+    recipientName: 'Mr. Rajaram Mehetre',
+    bankName: 'SBI',
+    accountNumber: '1234567890',
+    ifsc: 'SBIN0014730',
+    branch: 'Deccan Gymkhana', 
+    accountHolderName: 'Pravin Namdeo Shahane',
+    signature: null
+  });
+
+  const handleInputChange = (e) => {
+    const { name, value } = e.target;
+    setInvoiceData(prev => {
+      const updatedState = { ...prev, [name]: value };
+      if (name === 'date') {
+        updatedState.invoiceNo = computeTargetInvoiceNo(updatedState.date);
+        updatedState.startDate = getFirstDayOfMonth(updatedState.date);
+        updatedState.endDate = getLastDayOfMonth(updatedState.date);
+      }
+      return updatedState;
+    });
+  };
+
+  const handleFileChange = (e) => {
+    const file = e.target.files[0];
+    if (file) {
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        setInvoiceData(prev => ({ ...prev, signature: reader.result }));
+      };
+      reader.readAsDataURL(file);
+    }
+  };
+
+  
+  useEffect(() => {
+  const savedData = localStorage.getItem('invoiceData');
+  if (savedData) {
+    const parsedData = JSON.parse(savedData);
+    
+    // Merge saved static data into the initial state defaults
+    setInvoiceData(prev => ({
+      ...prev,
+      ...parsedData
+    }));
+  }
+}, []);
+
+  useEffect(() => {
+    // 1. Create a copy of the state
+    const dataToSave = { ...invoiceData };
+
+    // 2. Remove the fields you don't want to persist
+    delete dataToSave.date;
+    delete dataToSave.startDate;
+    delete dataToSave.endDate;
+    delete dataToSave.billingDays;
+    delete dataToSave.overrideAmount;
+    // invoiceNo is also dynamic based on date, so we remove it too
+    delete dataToSave.invoiceNo; 
+
+    // 3. Save the sanitized object
+    localStorage.setItem('invoiceData', JSON.stringify(dataToSave));
+
+    // 4. Existing document generation logic
+    const doc = buildInvoiceDocument(invoiceData);
+    Packer.toBlob(doc).then((blob) => {
+      documentBlobRef.current = blob;
+      if (previewContainerRef.current) {
+        previewContainerRef.current.innerHTML = '';
+        renderAsync(blob, previewContainerRef.current).catch(console.error);
+      }
+    });
+  }, [invoiceData]);
+  const buildInvoiceDocument = (data) => {
+    const calculatedDays = calculateDaysBetween(data.startDate, data.endDate);
+    const billingDaysVal = data.billingDays && data.billingDays.trim() !== "" ? data.billingDays : calculatedDays;
+    const numericDays = parseFloat(billingDaysVal) || 0;
+
+    const formattedStart = formatPeriodDateForDoc(data.startDate);
+    const formattedEnd = formatPeriodDateForDoc(data.endDate);
+    const formattedInvoiceDate = formatInvoiceDateForDoc(data.date);
+    const formattedAgreementDate = formatPeriodDateForDoc(data.agreementDate);
+    
+    let calculatedTotal = 0;
+    if (data.overrideAmount && data.overrideAmount.trim() !== "") {
+      calculatedTotal = Math.abs(parseFloat(data.overrideAmount)) || 0;
+    } else {
+      const numericPerDay = Math.abs(parseFloat(String(data.perDayAmount).replace(/,/g, ''))) || 0;
+      calculatedTotal = numericPerDay * numericDays;
+    }
+
+    const displayTotal = calculatedTotal.toLocaleString('en-IN', { maximumFractionDigits: 2 });
+    const daysText = (data.billingDays && data.billingDays.trim() !== "") ? data.billingDays : numericDays;
+    const dynamicDescription = `${data.role} fees for the period ${formattedStart} to ${formattedEnd} (for ${daysText} days working as per attached sheet)`;
+
+    const documentChildren = [
+      new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ text: "Invoice", bold: true, size: 28, color: "000000", underline: {} })], spacing: { after: 300 } }),
+      new Table({
+        width: { size: 9360, type: WidthType.DXA },
+        columnWidths: [4680, 4680],
+        borders: { top: { style: BorderStyle.NONE, size: 0 }, bottom: { style: BorderStyle.NONE, size: 0 }, left: { style: BorderStyle.NONE, size: 0 }, right: { style: BorderStyle.NONE, size: 0 }, insideHorizontal: { style: BorderStyle.NONE, size: 0 }, insideVertical: { style: BorderStyle.NONE, size: 0 } },
+        rows: [new TableRow({ children: [
+            new TableCell({ children: [new Paragraph({ children: [new TextRun({ text: `INV. No: ${data.invoiceNo}`, bold: true, size: 22 })] })] }),
+            new TableCell({ children: [new Paragraph({ alignment: AlignmentType.RIGHT, children: [new TextRun({ text: `Date: ${formattedInvoiceDate}`, bold: true, size: 22 })] })] }),
+        ]})],
+      }),
+      new Paragraph({ text: "", spacing: { after: 400 } }),
+      new Paragraph({ children: [new TextRun({ text: "To,", size: 22 })] }),
+      new Paragraph({
+  spacing: { line: 240, after: 0 }, // 'line' controls the line height
+  children: [new TextRun({ text: data.recipientCompany, size: 22 })]
+}),
+new Paragraph({
+  spacing: { line: 240, after: 0 },
+  children: [new TextRun({ text: data.recipientAddressLine1, size: 22 })]
+}),
+new Paragraph({
+  spacing: { line: 240, after: 0 },
+  children: [new TextRun({ text: data.recipientAddressLine2, size: 22 })]
+}),
+new Paragraph({
+  spacing: { line: 240, after: 0 },
+  children: [new TextRun({ text: data.recipientCityPin, size: 22 })]
+}),
+      new Paragraph({ children: [new TextRun({ text: `Kind Attention: ${data.recipientName}`, bold: true, size: 22 })], spacing: { before: 200, after: 300 } }),
+      new Paragraph({ children: [new TextRun({ text: "Dear Sir,", size: 22 })], spacing: { after: 200 } }),
+      new Paragraph({ children: [new TextRun({ text: `This is in reference to the Consultancy agreement made with ${data.recipientCompany} Dtd ${formattedAgreementDate}.`, size: 22 })] }),
+      new Paragraph({ children: [new TextRun({ text: "Please find the details for the same:", size: 22 })], spacing: { after: 300 } }),
+      new Table({
+        width: { size: 9360, type: WidthType.DXA },
+        columnWidths: [7000, 2360],
+        rows: [
+          new TableRow({ tableHeader: true, children: [
+              new TableCell({ margins: { top: 120, bottom: 120, left: 150, right: 150 }, children: [new Paragraph({ children: [new TextRun({ text: "Description", bold: true, size: 22 })] })] }),
+              new TableCell({ margins: { top: 120, bottom: 120, left: 150, right: 150 }, children: [new Paragraph({ children: [new TextRun({ text: "Amount", bold: true, size: 22 })] })] }),
+          ]}),
+          new TableRow({ children: [
+              new TableCell({ margins: { top: 120, bottom: 120, left: 150, right: 150 }, children: [new Paragraph({ children: [new TextRun({ text: dynamicDescription, size: 22 })] })] }),
+              new TableCell({ margins: { top: 120, bottom: 120, left: 150, right: 150 }, children: [new Paragraph({ children: [new TextRun({ text: `Rs. ${displayTotal} /-`, size: 22 })] })] }),
+          ]}),
+          new TableRow({ children: [
+              new TableCell({ margins: { top: 120, bottom: 120, left: 150, right: 150 }, children: [new Paragraph({ children: [new TextRun({ text: "Total", bold: true, size: 22 })], alignment: AlignmentType.RIGHT })] }),
+              new TableCell({ margins: { top: 120, bottom: 120, left: 150, right: 150 }, children: [new Paragraph({ children: [new TextRun({ text: `Rs. ${displayTotal} /-`, bold: true, size: 22 })] })] }),
+          ]}),
+        ],
+      }),
+      new Paragraph({ children: [new TextRun({ text: "Please transfer online or draw the cheque, favouring transfer online.", size: 22 })], spacing: { before: 200, after: 200 } }),
+      new Paragraph({ children: [new TextRun({ text: `Name: Mr. ${data.accountHolderName}`, size: 22 })] }),
+      new Paragraph({ children: [new TextRun({ text: `Account number: ${data.accountNumber}`, size: 22 })] }),
+      new Paragraph({ children: [new TextRun({ text: `IFSC: ${data.ifsc}`, size: 22 })] }),
+      new Paragraph({ children: [new TextRun({ text: `Bank name: ${data.bankName}`, size: 22 })] }),
+      new Paragraph({ children: [new TextRun({ text: `Branch: ${data.branch}`, size: 22 })], spacing: { after: 200 } }),
+    ];
+
+    documentChildren.push(    
+      new Paragraph({ children: [new TextRun({ text: "Thank you", size: 22 })] }),
+      new Paragraph({
+  children: [new TextRun({ text: "" })], // Empty text
+  spacing: { after: 200 }, // Adds visual space
+}), 
+    );
+    if (data.signature) {
+      documentChildren.push(
+        new Paragraph({
+          children: [
+            new ImageRun({
+              data: data.signature,
+              transformation: { 
+                width: 150, // Adjust width as needed
+                // Removing height allows it to scale proportionally
+              },
+            }),
+          ],
+          spacing: { before: 200, after: 100 },
+        })
+      );
+    }
+
+    documentChildren.push(
+        new Paragraph({ children: [new TextRun({ text: data.accountHolderName, bold: true, size: 22 })] }),
+      );
+
+    return new Document({ sections: [{ children: documentChildren }] });
+  };
+
+  useEffect(() => {
+    const doc = buildInvoiceDocument(invoiceData);
+    Packer.toBlob(doc).then((blob) => {
+      documentBlobRef.current = blob;
+      if (previewContainerRef.current) {
+        previewContainerRef.current.innerHTML = '';
+        renderAsync(blob, previewContainerRef.current).catch(console.error);
+      }
+    });
+  }, [invoiceData]);
+
+  const handleDownload = () => {
+    if (documentBlobRef.current) {
+      const cleanInvName = String(invoiceData.invoiceNo).replace(/\//g, '_');
+      saveAs(documentBlobRef.current, `Invoice_${cleanInvName}.docx`);
+    }
+  };
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the page.tsx file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={16}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
-      </main>
+    <div style={{ display: 'flex', gap: '30px', padding: '20px', fontFamily: 'sans-serif' }}>
+      <div style={{ width: '350px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+        <h3>Edit Invoice Fields</h3>
+        <label>Invoice Date:</label>
+        <input type="date" name="date" value={invoiceData.date} onChange={handleInputChange} style={inputStyle} />
+        <label>Invoice Number:</label>
+        <input name="invoiceNo" value={invoiceData.invoiceNo} onChange={handleInputChange} style={inputStyle} />
+        
+        <hr style={{ width: '100%', margin: '5px 0' }} />
+        <h4>Pricing & Period</h4>
+        <label>Billing Days:</label>
+        <input type="text" name="billingDays" value={invoiceData.billingDays} onChange={handleInputChange} style={inputStyle} />
+        <label>Per Day Amount (Rs.):</label>
+        <input type="number" step="any" name="perDayAmount" value={invoiceData.perDayAmount} onChange={handleInputChange} style={inputStyle} />
+        <label>Override Total Amount:</label>
+        <input type="number" step="any" name="overrideAmount" value={invoiceData.overrideAmount} onChange={handleInputChange} style={inputStyle} />
+        <label>Consultant Role:</label>
+        <input name="role" value={invoiceData.role} onChange={handleInputChange} style={inputStyle} />
+        <label>Agreement Date:</label>
+        <input type="date" name="agreementDate" value={invoiceData.agreementDate} onChange={handleInputChange} style={inputStyle} />
+        <label>Start Date:</label>
+        <input type="date" name="startDate" value={invoiceData.startDate} onChange={handleInputChange} style={inputStyle} />
+        <label>End Date:</label>
+        <input type="date" name="endDate" value={invoiceData.endDate} onChange={handleInputChange} style={inputStyle} />
+
+        <hr style={{ width: '100%', margin: '5px 0' }} />
+        <h4>Upload Signature/Logo</h4>
+        <input type="file" accept="image/*" onChange={handleFileChange} style={inputStyle} />
+
+        <hr style={{ width: '100%', margin: '5px 0' }} />
+        <h4>Recipient Address</h4>
+        <input name="recipientCompany" placeholder="Company Name" value={invoiceData.recipientCompany} onChange={handleInputChange} style={inputStyle} />
+        <input name="recipientAddressLine1" placeholder="Address Line 1" value={invoiceData.recipientAddressLine1} onChange={handleInputChange} style={inputStyle} />
+        <input name="recipientAddressLine2" placeholder="Address Line 2" value={invoiceData.recipientAddressLine2} onChange={handleInputChange} style={inputStyle} />
+        <input name="recipientCityPin" placeholder="City & Pincode" value={invoiceData.recipientCityPin} onChange={handleInputChange} style={inputStyle} />
+        <input name="recipientName" placeholder="Attention Name" value={invoiceData.recipientName} onChange={handleInputChange} style={inputStyle} />
+        
+        <hr style={{ width: '100%', margin: '10px 0' }} />
+        <h4>Banking Details</h4>
+        <input name="accountHolderName" placeholder="Account Holder" value={invoiceData.accountHolderName} onChange={handleInputChange} style={inputStyle} />
+        <input name="bankName" placeholder="Bank Name" value={invoiceData.bankName} onChange={handleInputChange} style={inputStyle} />
+        <input name="accountNumber" placeholder="Account Number" value={invoiceData.accountNumber} onChange={handleInputChange} style={inputStyle} />
+        <input name="ifsc" placeholder="IFSC Code" value={invoiceData.ifsc} onChange={handleInputChange} style={inputStyle} />
+        <input name="branch" placeholder="Branch" value={invoiceData.branch} onChange={handleInputChange} style={inputStyle} />
+        
+        <button onClick={handleDownload} style={btnStyle}>Download Document</button>
+      </div>
+      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+        <h3>Live Document Preview</h3>
+        <div ref={previewContainerRef} style={{ width: '800px', minHeight: '1000px', border: '1px solid #ccc', backgroundColor: '#ffffff', padding: '10px' }} />
+      </div>
     </div>
   );
-}
+};
+
+const inputStyle = { padding: '6px', fontSize: '14px', borderRadius: '4px', border: '1px solid #ccc', width: '100%', marginBottom: '5px' };
+const btnStyle = { padding: '12px', marginTop: '15px', backgroundColor: '#28a745', color: '#fff', border: 'none', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold' };
+
+export default DynamicInvoiceGenerator;
